@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c2b4a">
+<title>Sora Sales Agent</title>
+<style>
+:root{--bg:#eef1f6;--card:#fff;--ink:#14181f;--mute:#5f6876;--line:rgba(20,24,31,.1);--acc:#1b5fd1;--ok:#2f7d4f;--no:#9a3b3b;--nav:#1c2b4a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+header{background:var(--nav);color:#fff;padding:14px 16px;padding-top:calc(14px + env(safe-area-inset-top));position:sticky;top:0;z-index:5}
+header h1{font-size:18px}header p{font-size:12px;color:#c3cbe0}
+main{max-width:760px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi b{display:block;font-size:22px}.kpi span{font-size:12px;color:var(--mute)}
+h2{font-size:15px;margin:14px 2px 8px}
+.mute{color:var(--mute);font-size:13px}
+.row{display:flex;gap:8px;align-items:center}
+input,textarea,select{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;width:100%}
+button,.btn{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;color:var(--ink);text-decoration:none;cursor:pointer;display:inline-block}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.danger{color:var(--no)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.chip{flex:none;border-radius:99px;padding:5px 11px;font-size:13px}
+.chip.on{background:var(--nav);color:#fff;border-color:var(--nav)}
+.lead{display:flex;justify-content:space-between;gap:8px;padding:11px 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:6px;cursor:pointer}
+.lead small{display:block;color:var(--mute);font-size:12.5px}
+.st{font-size:12px;font-weight:700;border-radius:99px;padding:2px 9px;background:#e6edfb;color:var(--acc);white-space:nowrap;align-self:center}
+.st.replied,.st.conversing,.st.interested{background:#dff3e6;color:var(--ok)}
+.st.do_not_contact,.st.lost,.st.paused{background:#f1e3e3;color:var(--no)}
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;overflow-x:auto;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1 0 auto;border:0;border-radius:0;font-size:11px;padding:8px 10px;min-width:72px;color:var(--mute)}
+nav button i{display:block;font-style:normal;font-size:19px}
+nav button.on{color:var(--acc);font-weight:700}
+.sheet{position:fixed;inset:0;background:var(--bg);z-index:10;overflow-y:auto;display:none}
+.sheet.on{display:block}
+.msg{border-radius:12px;padding:8px 11px;margin:6px 0;max-width:86%;white-space:pre-wrap;font-size:14px}
+.msg.out{background:#dbe7ff;margin-left:auto}.msg.in{background:#fff;border:1px solid var(--line)}.msg.note{background:none;color:var(--mute);font-size:12.5px;max-width:100%;text-align:center}
+.msg.auto{opacity:.6}
+.msg time{display:block;font-size:11px;color:var(--mute)}
+.draft{border:1px dashed #b9c6e0;background:#f3f5f9;border-radius:10px;padding:10px 12px;margin-top:8px;cursor:pointer;white-space:pre-wrap}
+.draft small{display:block;color:var(--acc);font-size:12px;margin-top:4px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#14181f;color:#fff;padding:8px 16px;border-radius:99px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:20}
+.toast.on{opacity:1}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">Dashboard</h1><p>AI は準備と下書きまで。送る・公開・契約・支払いは Sora が押す。</p></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+<script>
+const TABS = [["dash","📊","Dashboard"],["research","🔎","Research"],["leads","🏪","Leads"],["conv","💬","Conversations"],["drafts","✍️","AI Drafts"],["web","🏗️","Website"],["stats","📈","Analytics"],["set","⚙️","Settings"]];
+let tab = "dash", ST = {}, leadQ = "", leadS = "";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const toast = t => { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 1800); };
+function pin() { try { return localStorage.getItem("sa-pin") || ""; } catch (e) { return ""; } }
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", "X-PIN": pin() }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 401) { tab = "set"; draw(); throw new Error("暗証番号を入れてね"); }
+  return r.json();
+}
+const stl = s => `<span class="st ${esc(s)}">${esc(ST[s] || s)}</span>`;
+function navDraw() { $("nav").innerHTML = TABS.map(([k, i, l]) => `<button class="${k === tab ? "on" : ""}" data-tab="${k}"><i>${i}</i>${l}</button>`).join(""); }
+$("nav").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); scrollTo(0, 0); } };
+const leadRow = c => `<div class="lead" data-id="${c.id}"><div><b>${esc(c.name)}</b><small>${esc(c.category || "")} · ${esc(c.town || "")}${c.last_at ? " · 最後 " + esc(c.last_at.slice(5, 10).replace("-", "/")) : ""}${c.body ? "<br>「" + esc(c.body.slice(0, 70)) + "」" : ""}</small></div>${c.status ? stl(c.status) : ""}</div>`;
+
+async function draw() {
+  navDraw(); $("ttl").textContent = TABS.find(t => t[0] === tab)[2];
+  const M = $("main");
+  try {
+    if (tab === "dash") {
+      const d = await api("/api/dashboard"); ST = d.status_ja;
+      M.innerHTML = `<div class="grid">${Object.entries(d.analytics).filter(([, v]) => typeof v === "number").map(([k, v]) => `<div class="kpi"><b>${v}${k === "返信率" ? "%" : ""}</b><span>${k}</span></div>`).join("")}</div>
+        <h2>💬 返事が来ていて、まだ返していないお店 ${d.waiting_reply.length}</h2>${d.waiting_reply.map(leadRow).join("") || `<div class="card mute">なし 🎉</div>`}
+        <h2>段階ごと</h2><div class="card">${Object.entries(d.by_status).map(([s, n]) => `${stl(s)} ${n}`).join("　")}</div>`;
+    } else if (tab === "leads" || tab === "conv") {
+      if (!Object.keys(ST).length) ST = (await api("/api/dashboard")).status_ja;
+      const list = await api(`/api/contacts?limit=200&q=${encodeURIComponent(leadQ)}&status=${tab === "conv" ? "" : leadS}`);
+      const L = tab === "conv" ? list.filter(c => c.last_at) : list;
+      M.innerHTML = `<input id="q" placeholder="🔎 お店の名前・住所・種類" value="${esc(leadQ)}">` + (tab === "leads" ? `<div class="chips" style="margin-top:8px">${["", ...Object.keys(ST)].map(s => `<button class="chip${s === leadS ? " on" : ""}" data-s="${s}">${s ? esc(ST[s]) : "すべて"}</button>`).join("")}</div>` : `<p class="mute" style="margin:8px 2px">やり取りがあるお店（新しい順）</p>`)
+        + `<div style="margin-top:8px">${L.map(leadRow).join("") || `<div class="card mute">なし</div>`}</div>`;
+      $("q").oninput = e => { leadQ = e.target.value; clearTimeout(draw.t); draw.t = setTimeout(draw, 300); };
+      $("q").focus(); $("q").setSelectionRange(leadQ.length, leadQ.length);
+    } else if (tab === "drafts") {
+      const d = await api("/api/dashboard"); ST = d.status_ja;
+      M.innerHTML = `<div class="card mute">返事が来ているお店を開いて「✍️ 返信案を作る」を押すと、会話に合わせた文が3つ出る。タップでコピー → 自分で送る。</div>${d.waiting_reply.map(leadRow).join("") || `<div class="card mute">返事待ちのお店はない</div>`}`;
+    } else if (tab === "stats") {
+      const a = await api("/api/analytics");
+      M.innerHTML = `<div class="grid">${Object.entries(a).map(([k, v]) => `<div class="kpi"><b style="${typeof v === "number" ? "" : "font-size:13px;font-weight:400"}">${esc(v)}${k === "返信率" ? "%" : ""}</b><span>${k}</span></div>`).join("")}</div><p class="mute" style="margin-top:10px">数字は全部データベースから。作業時間はまだ数えていない（次の段階）。</p>`;
+    } else if (tab === "research" || tab === "web") {
+      M.innerHTML = `<div class="card"><b>${tab === "research" ? "🔎 Store Research Agent" : "🏗️ Website Factory"}</b><p class="mute" style="margin-top:6px">${tab === "research" ? "段階5で作る：地域・業種でお店を探して、公式サイト・英語対応を確かめて、出典と確認日を保存する。" : "段階8で作る：飲食・宿・お店のテンプレートから見本サイトを作って、スマホ表示とリンクを確かめる。公開は承認してから。"}</p></div>`;
+    } else if (tab === "set") {
+      const lg = await api("/api/log").catch(() => []);
+      M.innerHTML = `<div class="card"><b>暗証番号</b><div class="row" style="margin-top:8px"><input id="pin" type="password" placeholder="SALES_AGENT_PIN" value="${esc(pin())}"><button class="pri" id="pinSave">保存</button></div></div>
+        <div class="card"><b>fb.html の記録を取り込む</b><p class="mute">fb.html の「💾 バックアップを書き出す」で出したファイル。何回やっても重複しない。先に自動でバックアップを取る。</p><input id="fbfile" type="file" accept=".json" style="margin-top:8px"></div>
+        <div class="card"><b>バックアップ</b><div class="bar"><button class="pri" id="bk">今すぐバックアップ</button></div></div>
+        <div class="card"><b>操作ログ</b><div class="mute" style="max-height:300px;overflow:auto;margin-top:6px">${lg.map(l => `${esc(l.at.slice(5, 16).replace("T", " "))} ${esc(l.actor)} ${esc(l.action)} ${esc(l.detail)}`).join("<br>")}</div></div>`;
+      $("pinSave").onclick = () => { try { localStorage.setItem("sa-pin", $("pin").value); } catch (e) {} toast("保存した"); };
+      $("bk").onclick = async () => toast("バックアップ：" + (await api("/api/backup", {})).file);
+      $("fbfile").onchange = async e => { const f = e.target.files[0]; if (!f) return; const r = await api("/api/import/fbapp", JSON.parse(await f.text())); toast(`取り込んだ：${r.shops}店・記録 ${r.logs}件`); };
+    }
+  } catch (e) { M.innerHTML = `<div class="card danger">${esc(e.message)}</div>`; }
+}
+$("main").addEventListener("click", e => {
+  const s = e.target.closest("[data-s]"); if (s) { leadS = s.dataset.s; draw(); return; }
+  const l = e.target.closest(".lead"); if (l) openShop(+l.dataset.id);
+});
+
+async function openShop(id) {
+  const d = await api("/api/contacts/" + id), c = d.contact, S = $("sheet");
+  const links = [c.facebook && `<a class="btn" href="${esc(c.facebook)}" target="_blank" rel="noopener">Facebook</a>`, c.instagram && `<a class="btn" href="${esc(c.instagram)}" target="_blank" rel="noopener">Instagram</a>`, c.phone && `<a class="btn" href="sms:${esc(c.phone)}">SMS</a>`].filter(Boolean).join("");
+  S.innerHTML = `<header><div class="row"><button id="close">← 戻る</button><b style="font-size:16px">${esc(c.name)}</b></div></header><main>
+    <div class="card"><div class="mute">${esc(c.category || "")} · ${esc(c.address || "")}, ${esc(c.town || "")}${c.phone ? " · " + esc(c.phone) : ""}</div><div style="margin-top:6px">${stl(c.status)}${c.do_not_contact ? ' <span class="st do_not_contact">連絡停止</span>' : ""}</div><div class="bar">${links}</div>
+      <div class="mute" style="margin-top:6px">出典：${esc(c.source || "")}（${esc(c.source_checked_at || "")}）</div></div>
+    <h2>次にやること</h2><div class="card" id="next">${nextAction(c, d.interactions)}</div>
+    <h2>✍️ AI の返信案</h2><div class="card">${c.do_not_contact ? `<div class="mute">連絡停止のお店なので、文は作らない。</div>` : `<input id="note" placeholder="メモ（任意）：例「行く予定」「値段を聞かれた」"><div class="bar"><button class="pri" id="gen">✍️ 返信案を作る（3つ）</button></div><div id="dr">${d.drafts.map(dr => draftHtml(dr)).join("")}</div>`}</div>
+    <h2>会話の履歴（${d.interactions.length}）</h2><div class="card">${d.interactions.map(i => `<div class="msg ${i.direction}${i.is_auto ? " auto" : ""}">${esc(i.body)}<time>${esc(i.occurred_at.replace("T", " ").slice(0, 16))} · ${esc(i.channel)}${i.is_auto ? " · 自動返信" : ""}</time></div>`).join("") || `<div class="mute">まだない</div>`}</div>
+    <h2>相手の返事を貼る（手で登録）</h2><div class="card"><select id="ch">${["facebook","instagram","email","sms","in_person","phone","other"].map(x => `<option>${x}</option>`).join("")}</select><textarea id="body" rows="3" style="margin-top:6px" placeholder="相手のメッセージ（か、自分が送った文）"></textarea><div class="bar"><button class="pri" data-dir="in">相手から来た</button><button data-dir="out">自分が送った</button><button data-dir="note">メモ</button></div></div>
+    <h2>段階を変える</h2><div class="card chips" style="flex-wrap:wrap">${Object.keys(ST).map(s => `<button class="chip${s === c.status ? " on" : ""}" data-st="${s}">${esc(ST[s])}</button>`).join("")}</div>
+  </main>`;
+  S.classList.add("on"); S.scrollTop = 0;
+  S.onclick = async e => {
+    if (e.target.id === "close") { S.classList.remove("on"); draw(); return; }
+    if (e.target.id === "gen") { e.target.disabled = true; e.target.textContent = "作ってる…（AI だと1〜2分）"; const r = await api(`/api/contacts/${id}/drafts`, { note: $("note").value }); if (r.error) toast(r.error); else if (r.note) toast(r.note + " → 型の文を出した"); openShop(id); return; }
+    const dr = e.target.closest(".draft"); if (dr) { const t = dr.dataset.t; navigator.clipboard?.writeText(t).then(() => toast("コピーした。自分で送ってね"), () => prompt("コピーしてね", t)); api(`/api/drafts/${dr.dataset.id}/copied`, {}); return; }
+    const dir = e.target.dataset.dir; if (dir) { const body = $("body").value.trim(); if (!body) return toast("文を入れてね"); await api(`/api/contacts/${id}/interactions`, { channel: $("ch").value, direction: dir, body }); toast("登録した"); openShop(id); return; }
+    const st = e.target.dataset.st; if (st) { if (st === "do_not_contact" && !confirm("連絡停止にする？（このお店には文を作らなくなる）")) return; await api(`/api/contacts/${id}/status`, { status: st }); toast("変えた"); openShop(id); }
+  };
+}
+const draftHtml = dr => `<div class="draft" data-id="${dr.id}" data-t="${esc(dr.body)}">${esc(dr.body)}<small>${esc(dr.why || "")} · ${dr.model === "claude" ? "AI" : "型"} · タップでコピー${dr.status === "copied" ? " · ✓コピー済み" : ""}</small></div>`;
+function nextAction(c, it) {
+  if (c.do_not_contact) return "連絡停止。何もしない。";
+  const real = it.filter(i => i.direction !== "note"), last = real[real.length - 1];
+  if (!last) return "まだ何も送っていない → 返信案を作って、最初のDMを送る。";
+  if (last.direction === "in" && !last.is_auto) return "💬 相手の返事を待たせている → 返信案を作って返す。";
+  if (last.direction === "in" && last.is_auto) return "自動返信だけ。数日待って、人からの返事がなければ軽くもう1回。";
+  const days = Math.floor((Date.now() - new Date(last.occurred_at)) / 864e5);
+  return days >= 7 ? `最後に送ってから ${days}日。返事がないので、軽くもう1回だけ（それでもなければ追わない）。` : `返事待ち（送ってから ${days}日）。`;
+}
+draw();
+</script>
+</body>
+</html>
